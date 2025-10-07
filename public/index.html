@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Habit Tracker</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main>
+      <header class="hero">
+        <div class="hero__icon">☀️</div>
+        <div>
+          <h1>Daily Habit Tracker</h1>
+          <p class="hero__subtitle">
+            Track progress, celebrate streaks, and roll over your day without leaving the browser.
+          </p>
+        </div>
+      </header>
+
+      <section class="panel">
+        <h2>Create a habit</h2>
+        <form id="createHabitForm" class="form-grid">
+          <label class="field">
+            <span>Name</span>
+            <input type="text" name="name" placeholder="Deep work" required minlength="2" />
+          </label>
+          <label class="field">
+            <span>Measurement</span>
+            <select name="measurement">
+              <option value="minutes">Minutes</option>
+              <option value="occurrences">Occurrences</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Daily target</span>
+            <input type="number" name="target" min="1" value="30" required />
+          </label>
+          <button type="submit" class="btn primary">Create habit</button>
+        </form>
+        <div class="panel__actions">
+          <div class="timezone-control">
+            <label class="field field--compact">
+              <span>Time zone</span>
+              <select id="timeZoneSelect" autocomplete="off"></select>
+            </label>
+            <small id="rolloverSchedule" class="timezone-hint">Rollover schedule pending…</small>
+          </div>
+          <button type="button" id="rolloverButton" class="btn ghost">Rollover day</button>
+          <button type="button" id="refreshButton" class="btn ghost">Refresh</button>
+        </div>
+        <output id="flash" role="status" class="flash" hidden></output>
+      </section>
+
+      <section class="panel">
+        <h2>Today at a glance</h2>
+        <div class="kpi-grid">
+          <article class="kpi">
+            <h3>Total Habits</h3>
+            <p id="totalHabits">—</p>
+          </article>
+          <article class="kpi">
+            <h3>Goals Met Today</h3>
+            <p id="goalsMet">—</p>
+          </article>
+          <article class="kpi">
+            <h3>Average Completion</h3>
+            <p id="avgCompletion">—</p>
+          </article>
+          <article class="kpi">
+            <h3>Top Streak</h3>
+            <p id="topStreak">—</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel__header">
+          <h2>Edit selected habit</h2>
+          <span id="editMeta" class="panel__meta">No habit selected</span>
+        </div>
+        <p id="editEmptyState" class="empty-hint">
+          Select a habit from the table below to update its name, measurement, or daily target.
+        </p>
+        <form id="editHabitForm" class="form-grid form-grid--edit" autocomplete="off" hidden>
+          <label class="field">
+            <span>Name</span>
+            <input type="text" name="name" required minlength="2" />
+          </label>
+          <label class="field">
+            <span>Measurement</span>
+            <select name="measurement">
+              <option value="minutes">Minutes</option>
+              <option value="occurrences">Occurrences</option>
+            </select>
+          </label>
+          <label class="field field--with-hint">
+            <span id="editTargetLabel">Daily target</span>
+            <input type="number" name="target" min="1" step="1" required />
+            <small id="editTargetHint" class="field__hint">Measured in minutes.</small>
+          </label>
+          <div class="form-actions">
+            <button type="submit" class="btn primary">Save changes</button>
+            <button type="reset" class="btn ghost" id="editResetButton">Revert</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel">
+        <div class="panel__header">
+          <h2>Habit breakdown</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Status</th>
+                <th scope="col">Progress</th>
+                <th scope="col">Streak</th>
+                <th scope="col">Last goal met</th>
+                <th scope="col" class="actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="habitsTable">
+              <tr>
+                <td colspan="6">Loading habits…</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <p>
+          This dashboard speaks to the API that powers the project. Explore the raw JSON at
+          <a href="/habits">/habits</a>, <a href="/stats">/stats</a>, or <a href="/metrics">/metrics</a>.
+        </p>
+      </footer>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
