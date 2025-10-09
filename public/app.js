@@ -15,12 +15,6 @@ const editNameInput = editForm?.querySelector('input[name="name"]') ?? null;
 const editMeasurementSelect = editForm?.querySelector('select[name="measurement"]') ?? null;
 const editTargetInput = editForm?.querySelector('input[name="target"]') ?? null;
 
-const statusOptions = [
-  { value: "todo", label: "To do" },
-  { value: "in-progress", label: "In progress" },
-  { value: "done", label: "Done" },
-];
-
 const measurementCopy = {
   minutes: {
     targetLabel: "Daily target (minutes)",
@@ -517,7 +511,7 @@ function renderHabits(habits) {
     selectedHabitId = null;
     const row = document.createElement("tr");
     const cell = document.createElement("td");
-    cell.colSpan = 6;
+  cell.colSpan = 5;
     cell.textContent = "No habits yet. Use the form above to create one.";
     row.appendChild(cell);
     habitsTable.appendChild(row);
@@ -542,14 +536,6 @@ function renderHabits(habits) {
     nameCell.innerHTML = `<strong>${habit.name}</strong><br /><small>${habit.measurement}</small>`;
     nameCell.dataset.label = "Name";
     row.appendChild(nameCell);
-
-    const statusCell = document.createElement("td");
-    statusCell.innerHTML = `<span class="status-pill" data-status="${habit.status}">${habit.status.replace(
-      /-/g,
-      " ",
-    )}</span>`;
-    statusCell.dataset.label = "Status";
-    row.appendChild(statusCell);
 
     const progressCell = document.createElement("td");
     const percent = Math.round(Math.min(1, habit.progressTodayPercent) * 100);
@@ -596,15 +582,6 @@ function renderHabits(habits) {
           <button type="submit" class="btn small primary"${disabledAttr}>Log</button>
         </form>
         <div class="button-row">
-          <select class="status-select" data-habit-id="${habit.id}">
-            ${statusOptions
-              .map((option) => `
-                <option value="${option.value}" ${option.value === habit.status ? "selected" : ""}>
-                  ${option.label}
-                </option>
-              `)
-              .join("")}
-          </select>
           <button type="button" class="btn small ghost reset-button" data-habit-id="${habit.id}">
             Reset
           </button>
@@ -939,33 +916,6 @@ document.addEventListener("input", (event) => {
     if (typeof remaining === "number") {
       hint.textContent = remaining > 0 ? `${remaining} remaining today` : "Goal met today 🎉";
     }
-  }
-});
-
-document.addEventListener("change", async (event) => {
-  const select = event.target;
-  if (!(select instanceof HTMLSelectElement)) return;
-  if (!select.matches(".status-select")) return;
-
-  const habitId = select.dataset.habitId;
-  const status = select.value;
-
-  if (!habitId) return;
-
-  selectHabit(habitId);
-
-  select.disabled = true;
-  try {
-    await apiRequest(`/habits/${habitId}/status`, {
-      method: "POST",
-      body: JSON.stringify({ status }),
-    });
-    showFlash("Status updated.");
-    await refreshDashboard();
-  } catch (error) {
-    showFlash(error.message ?? "Failed to update status", "error");
-  } finally {
-    select.disabled = false;
   }
 });
 
