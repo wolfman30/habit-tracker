@@ -5,6 +5,7 @@ const rolloverButton = document.getElementById("rolloverButton");
 const refreshButton = document.getElementById("refreshButton");
 const timeZoneSelect = document.getElementById("timeZoneSelect");
 const rolloverSchedule = document.getElementById("rolloverSchedule");
+const editPanel = document.getElementById("editPanel");
 const editForm = document.getElementById("editHabitForm");
 const editMeta = document.getElementById("editMeta");
 const editEmptyState = document.getElementById("editEmptyState");
@@ -39,6 +40,8 @@ let autoRolloverTimerId = null;
 let rolloverScheduleIntervalId = null;
 let nextAutoRolloverAt = null;
 let rolloverInFlight = false;
+let eventHandlersRegistered = false;
+let autoRefreshIntervalId = null;
 
 function selectHabit(habitId, { focusProgress = false } = {}) {
   selectedHabitId = habitId ?? null;
@@ -386,11 +389,14 @@ function syncEditForm() {
   }
 
   const habit = selectedHabitId ? getHabitById(selectedHabitId) : undefined;
+  if (editPanel instanceof HTMLElement) {
+    editPanel.hidden = !habit;
+  }
 
   if (!habit) {
     editForm.hidden = true;
     editForm.dataset.habitId = "";
-    editEmptyState.hidden = false;
+    editEmptyState.hidden = true;
     editMeta.textContent = "No habit selected";
     if (editNameInput instanceof HTMLInputElement) {
       editNameInput.value = "";
@@ -511,7 +517,7 @@ function renderHabits(habits) {
     selectedHabitId = null;
     const row = document.createElement("tr");
     const cell = document.createElement("td");
-  cell.colSpan = 5;
+    cell.colSpan = 5;
     cell.textContent = "No habits yet. Use the form above to create one.";
     row.appendChild(cell);
     habitsTable.appendChild(row);
@@ -620,368 +626,401 @@ async function refreshDashboard() {
   }
 }
 
-createForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const formData = new FormData(createForm);
-  const payload = {
-    name: formData.get("name")?.toString().trim(),
-    measurement: formData.get("measurement")?.toString() ?? "minutes",
-    targetUnitsPerDay: Number(formData.get("target")),
-  };
-
-  if (!payload.name) {
-    showFlash("Please provide a name.", "error");
+function registerEventHandlers() {
+  if (eventHandlersRegistered) {
     return;
   }
+  eventHandlersRegistered = true;
 
-  createForm.querySelectorAll("input, select, button").forEach((el) => {
-    el.disabled = true;
-  });
+  if (createForm instanceof HTMLFormElement) {
+    createForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const formData = new FormData(createForm);
+      const payload = {
+        name: formData.get("name")?.toString().trim(),
+        measurement: formData.get("measurement")?.toString() ?? "minutes",
+        targetUnitsPerDay: Number(formData.get("target")),
+      };
 
-  try {
-    const result = await apiRequest("/habits", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-    if (result?.habit?.id) {
-      selectedHabitId = result.habit.id;
-    }
-    createForm.reset();
-    showFlash(`Created habit “${payload.name}”.`);
-    await refreshDashboard();
-  } catch (error) {
-    showFlash(error.message ?? "Failed to create habit", "error");
-  } finally {
-    createForm.querySelectorAll("input, select, button").forEach((el) => {
-      el.disabled = false;
+      if (!payload.name) {
+        showFlash("Please provide a name.", "error");
+        return;
+      }
+
+      createForm.querySelectorAll("input, select, button").forEach((el) => {
+        el.disabled = true;
+      });
+
+      try {
+        const result = await apiRequest("/habits", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        if (result?.habit?.id) {
+          selectedHabitId = result.habit.id;
+        }
+        createForm.reset();
+        showFlash(`Created habit “${payload.name}”.`);
+        await refreshDashboard();
+      } catch (error) {
+        showFlash(error.message ?? "Failed to create habit", "error");
+      } finally {
+        createForm.querySelectorAll("input, select, button").forEach((el) => {
+          el.disabled = false;
+        });
+      }
     });
   }
-});
 
-rolloverButton.addEventListener("click", async () => {
-  rolloverButton.disabled = true;
-  try {
-    await performRollover({ auto: false });
-  } finally {
-    rolloverButton.disabled = false;
+  if (rolloverButton instanceof HTMLButtonElement) {
+    rolloverButton.addEventListener("click", async () => {
+      rolloverButton.disabled = true;
+      try {
+        await performRollover({ auto: false });
+      } finally {
+        rolloverButton.disabled = false;
+      }
+    });
   }
-});
 
-refreshButton.addEventListener("click", () => {
-  refreshDashboard();
-});
+  if (refreshButton instanceof HTMLButtonElement) {
+    refreshButton.addEventListener("click", () => {
+      refreshDashboard();
+    });
+  }
 
-if (editMeasurementSelect instanceof HTMLSelectElement) {
-  editMeasurementSelect.addEventListener("change", () => {
-    const measurement = editMeasurementSelect.value === "occurrences" ? "occurrences" : "minutes";
-    const habit = selectedHabitId ? getHabitById(selectedHabitId) : undefined;
-    setEditTargetUI(measurement, { progressHabit: habit });
-  });
-}
+  if (editMeasurementSelect instanceof HTMLSelectElement) {
+    editMeasurementSelect.addEventListener("change", () => {
+      const measurement = editMeasurementSelect.value === "occurrences" ? "occurrences" : "minutes";
+      const habit = selectedHabitId ? getHabitById(selectedHabitId) : undefined;
+      setEditTargetUI(measurement, { progressHabit: habit });
+    });
+  }
 
-if (editForm instanceof HTMLFormElement) {
-  editForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
+  if (editForm instanceof HTMLFormElement) {
+    editForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
 
-    if (!(editForm instanceof HTMLFormElement)) return;
+      if (!(editForm instanceof HTMLFormElement)) return;
 
-    const habitId = editForm.dataset.habitId;
-    if (!habitId) {
-      showFlash("Select a habit to edit first.", "error");
-      return;
-    }
+      const habitId = editForm.dataset.habitId;
+      if (!habitId) {
+        showFlash("Select a habit to edit first.", "error");
+        return;
+      }
 
-    const habit = getHabitById(habitId);
-    if (!habit) {
-      showFlash("Habit not found. Refresh the dashboard and try again.", "error");
-      return;
-    }
+      const habit = getHabitById(habitId);
+      if (!habit) {
+        showFlash("Habit not found. Refresh the dashboard and try again.", "error");
+        return;
+      }
 
-    if (editNameInput instanceof HTMLInputElement) {
-      editNameInput.setCustomValidity("");
-      editNameInput.classList.remove("invalid");
-    }
-    if (editTargetInput instanceof HTMLInputElement) {
-      editTargetInput.setCustomValidity("");
-      editTargetInput.classList.remove("invalid");
-    }
-
-    if (!editForm.reportValidity()) {
-      return;
-    }
-
-    const formData = new FormData(editForm);
-    const rawName = formData.get("name");
-    const rawMeasurement = formData.get("measurement");
-    const rawTarget = formData.get("target");
-
-    const name = typeof rawName === "string" ? rawName.trim() : "";
-    if (!name) {
       if (editNameInput instanceof HTMLInputElement) {
-        editNameInput.classList.add("invalid");
-        editNameInput.setCustomValidity("Please provide a name.");
-        editNameInput.reportValidity();
+        editNameInput.setCustomValidity("");
+        editNameInput.classList.remove("invalid");
       }
-      return;
-    }
-
-    const measurement = rawMeasurement === "occurrences" ? "occurrences" : "minutes";
-
-    const target = Number(rawTarget);
-    if (!Number.isFinite(target) || target <= 0) {
       if (editTargetInput instanceof HTMLInputElement) {
-        editTargetInput.classList.add("invalid");
-        editTargetInput.setCustomValidity("Target must be a positive number.");
-        editTargetInput.reportValidity();
+        editTargetInput.setCustomValidity("");
+        editTargetInput.classList.remove("invalid");
       }
-      return;
-    }
 
-    const truncatedTarget = Math.trunc(target);
+      if (!editForm.reportValidity()) {
+        return;
+      }
 
-    if (editTargetInput instanceof HTMLInputElement) {
-      editTargetInput.value = truncatedTarget.toString();
-    }
+      const formData = new FormData(editForm);
+      const rawName = formData.get("name");
+      const rawMeasurement = formData.get("measurement");
+      const rawTarget = formData.get("target");
 
-    const updates = {};
+      const name = typeof rawName === "string" ? rawName.trim() : "";
+      if (!name) {
+        if (editNameInput instanceof HTMLInputElement) {
+          editNameInput.classList.add("invalid");
+          editNameInput.setCustomValidity("Please provide a name.");
+          editNameInput.reportValidity();
+        }
+        return;
+      }
 
-    if (name !== habit.name) {
-      updates.name = name;
-    }
+      const measurement = rawMeasurement === "occurrences" ? "occurrences" : "minutes";
 
-    if (measurement !== habit.measurement) {
-      updates.measurement = measurement;
-    }
+      const target = Number(rawTarget);
+      if (!Number.isFinite(target) || target <= 0) {
+        if (editTargetInput instanceof HTMLInputElement) {
+          editTargetInput.classList.add("invalid");
+          editTargetInput.setCustomValidity("Target must be a positive number.");
+          editTargetInput.reportValidity();
+        }
+        return;
+      }
 
-    if (truncatedTarget !== habit.targetUnitsPerDay) {
-      updates.targetUnitsPerDay = truncatedTarget;
-    } else if (measurement !== habit.measurement) {
-      updates.targetUnitsPerDay = truncatedTarget;
-    }
+      const truncatedTarget = Math.trunc(target);
 
-    if (Object.keys(updates).length === 0) {
-      showFlash("No changes to save.", "info");
-      return;
-    }
+      if (editTargetInput instanceof HTMLInputElement) {
+        editTargetInput.value = truncatedTarget.toString();
+      }
 
-    const controls = editForm.querySelectorAll("input, select, button");
-    controls.forEach((el) => {
-      el.disabled = true;
+      const updates = {};
+
+      if (name !== habit.name) {
+        updates.name = name;
+      }
+
+      if (measurement !== habit.measurement) {
+        updates.measurement = measurement;
+      }
+
+      if (truncatedTarget !== habit.targetUnitsPerDay) {
+        updates.targetUnitsPerDay = truncatedTarget;
+      } else if (measurement !== habit.measurement) {
+        updates.targetUnitsPerDay = truncatedTarget;
+      }
+
+      if (Object.keys(updates).length === 0) {
+        showFlash("No changes to save.", "info");
+        return;
+      }
+
+      const controls = editForm.querySelectorAll("input, select, button");
+      controls.forEach((el) => {
+        el.disabled = true;
+      });
+
+      try {
+        await apiRequest(`/habits/${habit.id}`, {
+          method: "PATCH",
+          body: JSON.stringify(updates),
+        });
+        selectedHabitId = habit.id;
+        showFlash("Habit details updated.");
+        await refreshDashboard();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Failed to update habit";
+        showFlash(message, "error");
+      } finally {
+        controls.forEach((el) => {
+          el.disabled = false;
+        });
+        syncEditForm();
+      }
     });
 
-    try {
-      await apiRequest(`/habits/${habit.id}`, {
-        method: "PATCH",
-        body: JSON.stringify(updates),
-      });
-      selectedHabitId = habit.id;
-      showFlash("Habit details updated.");
-      await refreshDashboard();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to update habit";
-      showFlash(message, "error");
-    } finally {
-      controls.forEach((el) => {
-        el.disabled = false;
-      });
+    editForm.addEventListener("reset", (event) => {
+      event.preventDefault();
       syncEditForm();
-    }
-  });
+    });
 
-  editForm.addEventListener("reset", (event) => {
-    event.preventDefault();
-    syncEditForm();
-  });
+    editForm.addEventListener("input", (event) => {
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) {
+        target.classList.remove("invalid");
+        target.setCustomValidity("");
+      }
+    });
+  }
 
-  editForm.addEventListener("input", (event) => {
-    const target = event.target;
-    if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) {
-      target.classList.remove("invalid");
-      target.setCustomValidity("");
-    }
-  });
-}
+  if (habitsTable instanceof HTMLElement) {
+    habitsTable.addEventListener("click", (event) => {
+      const row = event.target.closest("tr[data-habit-id]");
+      if (!row || !(habitsTable instanceof HTMLElement) || !habitsTable.contains(row)) return;
+      const habitId = row.dataset.habitId;
+      if (!habitId) return;
+      const interactive = event.target.closest("button, input, select, form");
+      selectHabit(habitId, { focusProgress: !interactive });
+    });
+  }
 
-habitsTable.addEventListener("click", (event) => {
-  const row = event.target.closest("tr[data-habit-id]");
-  if (!row || !habitsTable.contains(row)) return;
-  const habitId = row.dataset.habitId;
-  if (!habitId) return;
-  const interactive = event.target.closest("button, input, select, form");
-  selectHabit(habitId, { focusProgress: !interactive });
-});
-
-document.addEventListener("focusin", (event) => {
-  const row = event.target.closest("tr[data-habit-id]");
-  if (!row || !habitsTable.contains(row)) return;
-  const habitId = row.dataset.habitId;
-  if (!habitId) return;
-  selectHabit(habitId);
-});
-
-document.addEventListener("submit", async (event) => {
-  const form = event.target;
-  if (!(form instanceof HTMLFormElement)) return;
-
-  if (form.matches(".progress-form")) {
-    event.preventDefault();
-    const habitId = form.dataset.habitId;
+  document.addEventListener("focusin", (event) => {
+    const row = event.target.closest("tr[data-habit-id]");
+    if (!row || !(habitsTable instanceof HTMLElement) || !habitsTable.contains(row)) return;
+    const habitId = row.dataset.habitId;
     if (!habitId) return;
-    const amountInput = form.amount;
-    const hint = form.querySelector(".input-hint");
-    const habit = currentHabits.find((item) => item.id === habitId);
-    const remaining = habit ? Math.max(0, habit.targetUnitsPerDay - habit.completedUnitsToday) : null;
-    const amount = Number(amountInput?.value);
+    selectHabit(habitId);
+  });
 
-    if (amountInput) {
-      amountInput.setCustomValidity("");
-      amountInput.classList.remove("invalid");
+  document.addEventListener("submit", async (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+
+    if (form.matches(".progress-form")) {
+      event.preventDefault();
+      const habitId = form.dataset.habitId;
+      if (!habitId) return;
+      const amountInput = form.amount;
+      const hint = form.querySelector(".input-hint");
+      const habit = currentHabits.find((item) => item.id === habitId);
+      const remaining = habit ? Math.max(0, habit.targetUnitsPerDay - habit.completedUnitsToday) : null;
+      const amount = Number(amountInput?.value);
+
+      if (amountInput) {
+        amountInput.setCustomValidity("");
+        amountInput.classList.remove("invalid");
+      }
+      if (hint) {
+        hint.classList.remove("error");
+        if (typeof remaining === "number") {
+          hint.textContent = remaining > 0 ? `${remaining} remaining today` : "Goal met today 🎉";
+        }
+      }
+
+      if (habit && remaining !== null && remaining <= 0) {
+        showFlash("You already nailed this habit today. Roll it over or come back tomorrow!", "info");
+        return;
+      }
+
+      if (!Number.isFinite(amount) || amount <= 0) {
+        if (amountInput) {
+          amountInput.classList.add("invalid");
+          amountInput.setCustomValidity("Enter a positive number.");
+          amountInput.reportValidity();
+        }
+        return;
+      }
+
+      if (habit && remaining !== null && amount > remaining) {
+        if (amountInput) {
+          amountInput.classList.add("invalid");
+          amountInput.setCustomValidity(`Only ${remaining} remaining today.`);
+          amountInput.reportValidity();
+        }
+        if (hint) {
+          hint.textContent = `Only ${remaining} remaining today`;
+          hint.classList.add("error");
+        }
+        return;
+      }
+
+      selectHabit(habitId);
+
+      form.querySelectorAll("input, button").forEach((el) => {
+        el.disabled = true;
+      });
+
+      try {
+        await apiRequest(`/habits/${habitId}/progress`, {
+          method: "POST",
+          body: JSON.stringify({ amount }),
+        });
+        showFlash("Progress logged.");
+        await refreshDashboard();
+      } catch (error) {
+        showFlash(error.message ?? "Failed to log progress", "error");
+      } finally {
+        form.reset();
+        form.querySelectorAll("input, button").forEach((el) => {
+          el.disabled = false;
+        });
+        if (amountInput) {
+          amountInput.classList.remove("invalid");
+          amountInput.setCustomValidity("");
+        }
+      }
     }
+  });
+
+  document.addEventListener("input", (event) => {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement)) return;
+    if (!input.matches('.progress-form input[name="amount"]')) return;
+    const form = input.closest(".progress-form");
+    if (!form) return;
+    const hint = form.querySelector(".input-hint");
+    input.classList.remove("invalid");
+    input.setCustomValidity("");
     if (hint) {
+      const habitId = form.dataset.habitId;
+      const habit = currentHabits.find((item) => item.id === habitId);
+      const remaining = habit ? Math.max(0, habit.targetUnitsPerDay - habit.completedUnitsToday) : null;
       hint.classList.remove("error");
       if (typeof remaining === "number") {
         hint.textContent = remaining > 0 ? `${remaining} remaining today` : "Goal met today 🎉";
       }
     }
+  });
 
-    if (habit && remaining !== null && remaining <= 0) {
-      showFlash("You already nailed this habit today. Roll it over or come back tomorrow!", "info");
-      return;
-    }
+  document.addEventListener("click", async (event) => {
+    const button = event.target;
+    if (!(button instanceof HTMLButtonElement)) return;
 
-    if (!Number.isFinite(amount) || amount <= 0) {
-      if (amountInput) {
-        amountInput.classList.add("invalid");
-        amountInput.setCustomValidity("Enter a positive number.");
-        amountInput.reportValidity();
+    if (button.matches(".reset-button")) {
+      const habitId = button.dataset.habitId;
+      if (!habitId) return;
+
+      selectHabit(habitId);
+
+      button.disabled = true;
+      try {
+        await apiRequest(`/habits/${habitId}/reset`, { method: "POST" });
+        showFlash("Progress reset.");
+        await refreshDashboard();
+      } catch (error) {
+        showFlash(error.message ?? "Failed to reset habit", "error");
+      } finally {
+        button.disabled = false;
       }
       return;
     }
 
-    if (habit && remaining !== null && amount > remaining) {
-      if (amountInput) {
-        amountInput.classList.add("invalid");
-        amountInput.setCustomValidity(`Only ${remaining} remaining today.`);
-        amountInput.reportValidity();
+    if (button.matches(".delete-button")) {
+      const habitId = button.dataset.habitId;
+      if (!habitId) return;
+
+      const habit = getHabitById(habitId);
+      const habitName = habit?.name ?? "this habit";
+      const confirmed = window.confirm(`Delete "${habitName}"? This will remove its history.`);
+      if (!confirmed) {
+        return;
       }
-      if (hint) {
-        hint.textContent = `Only ${remaining} remaining today`;
-        hint.classList.add("error");
-      }
-      return;
-    }
 
-    selectHabit(habitId);
-
-    form.querySelectorAll("input, button").forEach((el) => {
-      el.disabled = true;
-    });
-
-    try {
-      await apiRequest(`/habits/${habitId}/progress`, {
-        method: "POST",
-        body: JSON.stringify({ amount }),
-      });
-      showFlash("Progress logged.");
-      await refreshDashboard();
-    } catch (error) {
-      showFlash(error.message ?? "Failed to log progress", "error");
-    } finally {
-      form.reset();
-      form.querySelectorAll("input, button").forEach((el) => {
-        el.disabled = false;
-      });
-      if (amountInput) {
-        amountInput.classList.remove("invalid");
-        amountInput.setCustomValidity("");
+      button.disabled = true;
+      try {
+        await apiRequest(`/habits/${habitId}`, { method: "DELETE" });
+        if (selectedHabitId === habitId) {
+          selectedHabitId = null;
+        }
+        showFlash(`Deleted “${habitName}”.`, "info");
+        await refreshDashboard();
+      } catch (error) {
+        showFlash(error.message ?? "Failed to delete habit", "error");
+      } finally {
+        button.disabled = false;
       }
     }
-  }
-});
+  });
 
-document.addEventListener("input", (event) => {
-  const input = event.target;
-  if (!(input instanceof HTMLInputElement)) return;
-  if (!input.matches('.progress-form input[name="amount"]')) return;
-  const form = input.closest(".progress-form");
-  if (!form) return;
-  const hint = form.querySelector(".input-hint");
-  input.classList.remove("invalid");
-  input.setCustomValidity("");
-  if (hint) {
-    const habitId = form.dataset.habitId;
-    const habit = currentHabits.find((item) => item.id === habitId);
-    const remaining = habit ? Math.max(0, habit.targetUnitsPerDay - habit.completedUnitsToday) : null;
-    hint.classList.remove("error");
-    if (typeof remaining === "number") {
-      hint.textContent = remaining > 0 ? `${remaining} remaining today` : "Goal met today 🎉";
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      maybeCatchMissedRollover();
+      scheduleAutoRollover();
     }
-  }
-});
+  });
 
-document.addEventListener("click", async (event) => {
-  const button = event.target;
-  if (!(button instanceof HTMLButtonElement)) return;
+  window.addEventListener("focus", () => {
+    maybeCatchMissedRollover();
+    scheduleAutoRollover();
+  });
+}
 
-  if (button.matches(".reset-button")) {
-    const habitId = button.dataset.habitId;
-    if (!habitId) return;
-
-    selectHabit(habitId);
-
-    button.disabled = true;
-    try {
-      await apiRequest(`/habits/${habitId}/reset`, { method: "POST" });
-      showFlash("Progress reset.");
-      await refreshDashboard();
-    } catch (error) {
-      showFlash(error.message ?? "Failed to reset habit", "error");
-    } finally {
-      button.disabled = false;
-    }
+function initializeApp() {
+  if (typeof window === "undefined") {
     return;
   }
 
-  if (button.matches(".delete-button")) {
-    const habitId = button.dataset.habitId;
-    if (!habitId) return;
-
-    const habit = getHabitById(habitId);
-    const habitName = habit?.name ?? "this habit";
-    const confirmed = window.confirm(`Delete "${habitName}"? This will remove its history.`);
-    if (!confirmed) {
-      return;
-    }
-
-    button.disabled = true;
-    try {
-      await apiRequest(`/habits/${habitId}`, { method: "DELETE" });
-      if (selectedHabitId === habitId) {
-        selectedHabitId = null;
-      }
-      showFlash(`Deleted “${habitName}”.`, "info");
-      await refreshDashboard();
-    } catch (error) {
-      showFlash(error.message ?? "Failed to delete habit", "error");
-    } finally {
-      button.disabled = false;
-    }
-  }
-});
-
-initializeTimeZoneControls();
-
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") {
-    maybeCatchMissedRollover();
-    scheduleAutoRollover();
-  }
-});
-
-window.addEventListener("focus", () => {
+  registerEventHandlers();
+  initializeTimeZoneControls();
   maybeCatchMissedRollover();
   scheduleAutoRollover();
-});
+  refreshDashboard();
 
-refreshDashboard();
-setInterval(refreshDashboard, 15000);
+  if (autoRefreshIntervalId !== null) {
+    window.clearInterval(autoRefreshIntervalId);
+  }
+  autoRefreshIntervalId = window.setInterval(refreshDashboard, 15000);
+}
+
+if (typeof window !== "undefined" && !window.__HABIT_APP_DISABLE_AUTO_START__) {
+  initializeApp();
+}
+
+export { renderHabits, selectHabit, syncEditForm, initializeApp, setEditTargetUI };

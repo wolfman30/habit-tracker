@@ -58,10 +58,13 @@ npm start
 
 ```cmd
 npm test
+npm run test:ui
 ```
 
 Tests are lightweight TypeScript files executed with `ts-node`. They cover the in-memory repository behaviors and run a live PostgreSQL integration test when `RUN_POSTGRES_TESTS=1` and `DATABASE_URL` are set.
 The suite also exercises the Express API end-to-end using Supertest (in-memory by default, Postgres-backed when the environment flag is enabled).
+
+The `test:ui` script runs Vitest with a jsdom environment to validate key dashboard interactions (habit table rendering, edit panel visibility) without a browser.
 
 ## Project layout
 

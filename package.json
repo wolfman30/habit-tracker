@@ -7,6 +7,7 @@
     "build": "node ./node_modules/typescript/bin/tsc",
     "start": "node dist/index.js",
     "test": "node -r ts-node/register tests/habits.test.ts",
+  "test:ui": "node ./scripts/runVitest.mjs",
     "migrate:dev": "node -r ts-node/register src/scripts/runMigrations.ts"
   },
   "keywords": [],
@@ -17,10 +18,15 @@
     "@types/express": "^5.0.3",
     "@types/node": "^24.6.2",
     "@types/pg": "^8.15.5",
+    "@testing-library/dom": "^9.3.4",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/user-event": "^14.6.1",
     "@types/supertest": "^6.0.3",
+    "jsdom": "^25.0.0",
     "supertest": "^7.1.4",
     "ts-node": "^10.9.2",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "^1.6.1"
   },
   "dependencies": {
     "dotenv": "^17.2.3",
