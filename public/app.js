@@ -11,10 +11,15 @@ const editMeta = document.getElementById("editMeta");
 const editEmptyState = document.getElementById("editEmptyState");
 const editTargetLabel = document.getElementById("editTargetLabel");
 const editTargetHint = document.getElementById("editTargetHint");
+const archivedPanel = document.getElementById("archivedPanel");
+const archivedMeta = document.getElementById("archivedMeta");
+const archivedTable = document.getElementById("archivedHabitsTable");
 
 const editNameInput = editForm?.querySelector('input[name="name"]') ?? null;
 const editMeasurementSelect = editForm?.querySelector('select[name="measurement"]') ?? null;
 const editTargetInput = editForm?.querySelector('input[name="target"]') ?? null;
+const editNotesInput = editForm?.querySelector('textarea[name="notes"]') ?? null;
+const createNotesInput = createForm?.querySelector('textarea[name="notes"]') ?? null;
 
 const measurementCopy = {
   minutes: {
@@ -361,14 +366,16 @@ function getHabitById(id) {
 }
 
 function setEditTargetUI(measurement, options = {}) {
-  if (!(editTargetLabel instanceof HTMLElement)) return;
+  if (!(editTargetLabel instanceof HTMLElement)) {
+    return;
+  }
 
   const copy = measurementCopy[measurement] ?? measurementCopy.minutes;
 
   editTargetLabel.textContent = copy.targetLabel;
 
   if (editTargetHint instanceof HTMLElement) {
-    const progressHabit = options.progressHabit;
+    const { progressHabit } = options;
     if (progressHabit && progressHabit.measurement === measurement) {
       editTargetHint.textContent = `${copy.hint} Currently ${progressHabit.completedUnitsToday}/${progressHabit.targetUnitsPerDay} ${copy.unitsLabel} logged today.`;
     } else {
@@ -413,6 +420,11 @@ function syncEditForm() {
       editTargetInput.classList.remove("invalid");
       editTargetInput.setCustomValidity("");
     }
+    if (editNotesInput instanceof HTMLTextAreaElement) {
+      editNotesInput.value = "";
+      editNotesInput.classList.remove("invalid");
+      editNotesInput.setCustomValidity("");
+    }
     setEditTargetUI("minutes");
     return;
   }
@@ -438,6 +450,12 @@ function syncEditForm() {
     editTargetInput.value = habit.targetUnitsPerDay.toString();
     editTargetInput.classList.remove("invalid");
     editTargetInput.setCustomValidity("");
+  }
+
+  if (editNotesInput instanceof HTMLTextAreaElement) {
+    editNotesInput.value = habit.notes ?? "";
+    editNotesInput.classList.remove("invalid");
+    editNotesInput.setCustomValidity("");
   }
 
   setEditTargetUI(habit.measurement, { progressHabit: habit });
@@ -489,7 +507,9 @@ function formatPercent(value) {
 }
 
 function formatDate(iso) {
-  if (!iso) return "—";
+  if (!iso) {
+    return "—";
+  }
   const date = new Date(iso);
   return date.toLocaleDateString(undefined, {
     month: "short",
@@ -539,7 +559,21 @@ function renderHabits(habits) {
     row.tabIndex = 0;
 
     const nameCell = document.createElement("td");
-    nameCell.innerHTML = `<strong>${habit.name}</strong><br /><small>${habit.measurement}</small>`;
+    const nameStrong = document.createElement("strong");
+    nameStrong.textContent = habit.name;
+    nameCell.appendChild(nameStrong);
+
+    nameCell.appendChild(document.createElement("br"));
+    const measurementSmall = document.createElement("small");
+    measurementSmall.textContent = habit.measurement;
+    nameCell.appendChild(measurementSmall);
+
+    if (habit.notes) {
+      const notesParagraph = document.createElement("p");
+      notesParagraph.className = "habit-note";
+      notesParagraph.textContent = habit.notes;
+      nameCell.appendChild(notesParagraph);
+    }
     nameCell.dataset.label = "Name";
     row.appendChild(nameCell);
 
@@ -608,11 +642,81 @@ function renderHabits(habits) {
   selectHabit(selectedHabitId);
 }
 
+function renderArchivedHabits(habits) {
+  if (!archivedTable || !archivedPanel) {
+    return;
+  }
+
+  const archived = Array.isArray(habits) ? habits : [];
+  archivedTable.innerHTML = "";
+
+  if (archived.length === 0) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 4;
+    cell.textContent = "No archived habits yet.";
+    row.appendChild(cell);
+    archivedTable.appendChild(row);
+    if (archivedPanel instanceof HTMLElement) {
+      archivedPanel.hidden = false;
+    }
+    if (archivedMeta instanceof HTMLElement) {
+      archivedMeta.textContent = "No archived habits yet";
+    }
+    return;
+  }
+
+  if (archivedPanel instanceof HTMLElement) {
+    archivedPanel.hidden = false;
+  }
+
+  if (archivedMeta instanceof HTMLElement) {
+    archivedMeta.textContent = `${archived.length} archived ${archived.length === 1 ? "habit" : "habits"}`;
+  }
+
+  archived.forEach((habit) => {
+    const row = document.createElement("tr");
+
+    const nameCell = document.createElement("td");
+    const nameStrong = document.createElement("strong");
+    nameStrong.textContent = habit.name;
+    nameCell.appendChild(nameStrong);
+
+    const measurementDetail = document.createElement("small");
+    measurementDetail.textContent = habit.measurement;
+    nameCell.appendChild(document.createElement("br"));
+    nameCell.appendChild(measurementDetail);
+
+    if (habit.notes) {
+      const noteParagraph = document.createElement("p");
+      noteParagraph.className = "habit-note";
+      noteParagraph.textContent = habit.notes;
+      nameCell.appendChild(noteParagraph);
+    }
+    row.appendChild(nameCell);
+
+    const lastGoalCell = document.createElement("td");
+    lastGoalCell.textContent = formatDate(habit.lastGoalMetOn);
+    row.appendChild(lastGoalCell);
+
+    const archivedCell = document.createElement("td");
+    archivedCell.textContent = formatDate(habit.archivedAt ?? null);
+    row.appendChild(archivedCell);
+
+    const notesCell = document.createElement("td");
+    notesCell.textContent = habit.notes || "—";
+    row.appendChild(notesCell);
+
+    archivedTable.appendChild(row);
+  });
+}
+
 async function refreshDashboard() {
   try {
-    const [stats, metrics] = await Promise.all([
+    const [stats, metrics, archived] = await Promise.all([
       apiRequest("/stats"),
       apiRequest("/metrics"),
+      apiRequest("/habits/archive"),
     ]);
     renderHabits(stats.habits ?? []);
     renderMetrics(metrics.metrics ?? {
@@ -620,6 +724,7 @@ async function refreshDashboard() {
       progress: { averageCompletionPercent: 0 },
       streaks: { longestCurrent: null, longestEver: null },
     });
+    renderArchivedHabits(archived.habits ?? []);
   } catch (error) {
     showFlash(error.message ?? "Failed to load dashboard", "error");
     console.error(error);
@@ -642,12 +747,18 @@ function registerEventHandlers() {
         targetUnitsPerDay: Number(formData.get("target")),
       };
 
+      const notesValue = formData.get("notes");
+      const notes = typeof notesValue === "string" ? notesValue.trim() : "";
+      if (notes) {
+        payload.notes = notes;
+      }
+
       if (!payload.name) {
         showFlash("Please provide a name.", "error");
         return;
       }
 
-      createForm.querySelectorAll("input, select, button").forEach((el) => {
+      createForm.querySelectorAll("input, select, textarea, button").forEach((el) => {
         el.disabled = true;
       });
 
@@ -665,7 +776,7 @@ function registerEventHandlers() {
       } catch (error) {
         showFlash(error.message ?? "Failed to create habit", "error");
       } finally {
-        createForm.querySelectorAll("input, select, button").forEach((el) => {
+        createForm.querySelectorAll("input, select, textarea, button").forEach((el) => {
           el.disabled = false;
         });
       }
@@ -700,10 +811,7 @@ function registerEventHandlers() {
   if (editForm instanceof HTMLFormElement) {
     editForm.addEventListener("submit", async (event) => {
       event.preventDefault();
-
-      if (!(editForm instanceof HTMLFormElement)) return;
-
-      const habitId = editForm.dataset.habitId;
+      const { habitId } = editForm.dataset;
       if (!habitId) {
         showFlash("Select a habit to edit first.", "error");
         return;
@@ -723,6 +831,10 @@ function registerEventHandlers() {
         editTargetInput.setCustomValidity("");
         editTargetInput.classList.remove("invalid");
       }
+      if (editNotesInput instanceof HTMLTextAreaElement) {
+        editNotesInput.setCustomValidity("");
+        editNotesInput.classList.remove("invalid");
+      }
 
       if (!editForm.reportValidity()) {
         return;
@@ -732,6 +844,7 @@ function registerEventHandlers() {
       const rawName = formData.get("name");
       const rawMeasurement = formData.get("measurement");
       const rawTarget = formData.get("target");
+  const rawNotes = formData.get("notes");
 
       const name = typeof rawName === "string" ? rawName.trim() : "";
       if (!name) {
@@ -777,12 +890,17 @@ function registerEventHandlers() {
         updates.targetUnitsPerDay = truncatedTarget;
       }
 
+      const notes = typeof rawNotes === "string" ? rawNotes.trim() : "";
+      if (notes !== (habit.notes ?? "")) {
+        updates.notes = notes;
+      }
+
       if (Object.keys(updates).length === 0) {
         showFlash("No changes to save.", "info");
         return;
       }
 
-      const controls = editForm.querySelectorAll("input, select, button");
+      const controls = editForm.querySelectorAll("input, select, textarea, button");
       controls.forEach((el) => {
         el.disabled = true;
       });
@@ -812,8 +930,12 @@ function registerEventHandlers() {
     });
 
     editForm.addEventListener("input", (event) => {
-      const target = event.target;
-      if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) {
+      const { target } = event;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLSelectElement ||
+        target instanceof HTMLTextAreaElement
+      ) {
         target.classList.remove("invalid");
         target.setCustomValidity("");
       }
@@ -822,31 +944,53 @@ function registerEventHandlers() {
 
   if (habitsTable instanceof HTMLElement) {
     habitsTable.addEventListener("click", (event) => {
-      const row = event.target.closest("tr[data-habit-id]");
-      if (!row || !(habitsTable instanceof HTMLElement) || !habitsTable.contains(row)) return;
-      const habitId = row.dataset.habitId;
-      if (!habitId) return;
-      const interactive = event.target.closest("button, input, select, form");
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      const row = target ? target.closest("tr[data-habit-id]") : null;
+      if (!(row instanceof HTMLTableRowElement)) {
+        return;
+      }
+      if (!habitsTable.contains(row)) {
+        return;
+      }
+
+      const { habitId } = row.dataset;
+      if (!habitId) {
+        return;
+      }
+
+      const interactive = target ? target.closest("button, input, select, form") : null;
       selectHabit(habitId, { focusProgress: !interactive });
     });
   }
 
   document.addEventListener("focusin", (event) => {
-    const row = event.target.closest("tr[data-habit-id]");
-    if (!row || !(habitsTable instanceof HTMLElement) || !habitsTable.contains(row)) return;
-    const habitId = row.dataset.habitId;
-    if (!habitId) return;
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    const row = target ? target.closest("tr[data-habit-id]") : null;
+    if (!(row instanceof HTMLTableRowElement)) {
+      return;
+    }
+    if (!(habitsTable instanceof HTMLElement) || !habitsTable.contains(row)) {
+      return;
+    }
+    const { habitId } = row.dataset;
+    if (!habitId) {
+      return;
+    }
     selectHabit(habitId);
   });
 
   document.addEventListener("submit", async (event) => {
     const form = event.target;
-    if (!(form instanceof HTMLFormElement)) return;
+    if (!(form instanceof HTMLFormElement)) {
+      return;
+    }
 
     if (form.matches(".progress-form")) {
       event.preventDefault();
-      const habitId = form.dataset.habitId;
-      if (!habitId) return;
+      const { habitId } = form.dataset;
+      if (!habitId) {
+        return;
+      }
       const amountInput = form.amount;
       const hint = form.querySelector(".input-hint");
       const habit = currentHabits.find((item) => item.id === habitId);
@@ -921,15 +1065,21 @@ function registerEventHandlers() {
 
   document.addEventListener("input", (event) => {
     const input = event.target;
-    if (!(input instanceof HTMLInputElement)) return;
-    if (!input.matches('.progress-form input[name="amount"]')) return;
+    if (!(input instanceof HTMLInputElement)) {
+      return;
+    }
+    if (!input.matches('.progress-form input[name="amount"]')) {
+      return;
+    }
     const form = input.closest(".progress-form");
-    if (!form) return;
+    if (!(form instanceof HTMLFormElement)) {
+      return;
+    }
     const hint = form.querySelector(".input-hint");
     input.classList.remove("invalid");
     input.setCustomValidity("");
     if (hint) {
-      const habitId = form.dataset.habitId;
+      const { habitId } = form.dataset;
       const habit = currentHabits.find((item) => item.id === habitId);
       const remaining = habit ? Math.max(0, habit.targetUnitsPerDay - habit.completedUnitsToday) : null;
       hint.classList.remove("error");
@@ -941,11 +1091,15 @@ function registerEventHandlers() {
 
   document.addEventListener("click", async (event) => {
     const button = event.target;
-    if (!(button instanceof HTMLButtonElement)) return;
+    if (!(button instanceof HTMLButtonElement)) {
+      return;
+    }
 
     if (button.matches(".reset-button")) {
-      const habitId = button.dataset.habitId;
-      if (!habitId) return;
+      const { habitId } = button.dataset;
+      if (!habitId) {
+        return;
+      }
 
       selectHabit(habitId);
 
@@ -963,12 +1117,16 @@ function registerEventHandlers() {
     }
 
     if (button.matches(".delete-button")) {
-      const habitId = button.dataset.habitId;
-      if (!habitId) return;
+      const { habitId } = button.dataset;
+      if (!habitId) {
+        return;
+      }
 
       const habit = getHabitById(habitId);
       const habitName = habit?.name ?? "this habit";
-      const confirmed = window.confirm(`Delete "${habitName}"? This will remove its history.`);
+      const confirmed = window.confirm(
+        `Archive "${habitName}"? You can still find it under Previous habits.`,
+      );
       if (!confirmed) {
         return;
       }
@@ -979,7 +1137,7 @@ function registerEventHandlers() {
         if (selectedHabitId === habitId) {
           selectedHabitId = null;
         }
-        showFlash(`Deleted “${habitName}”.`, "info");
+        showFlash(`Archived “${habitName}”.`, "info");
         await refreshDashboard();
       } catch (error) {
         showFlash(error.message ?? "Failed to delete habit", "error");

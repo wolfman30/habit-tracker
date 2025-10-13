@@ -12,6 +12,7 @@ export interface HabitStats {
 	currentStreakDays: number;
 	longestStreakDays: number;
 	lastGoalMetOn: Date | null;
+	notes: string;
 	updatedAt: Date;
 }
 
@@ -55,6 +56,7 @@ export function describeHabits(habits: Habit[]): HabitStats[] {
 			currentStreakDays: habit.currentStreakDays,
 			longestStreakDays: habit.longestStreakDays,
 			lastGoalMetOn: habit.lastGoalMetOn,
+			notes: habit.notes,
 			updatedAt: habit.updatedAt,
 		};
 	});
@@ -90,24 +92,26 @@ export function summarizeHabits(habits: Habit[]): HabitMetrics {
 			totalTargets += 1;
 		}
 
-		if (habit.currentStreakDays > 0) {
-			if (!longestCurrent || habit.currentStreakDays > longestCurrent.days) {
-				longestCurrent = {
-					habitId: habit.id,
-					habitName: habit.name,
-					days: habit.currentStreakDays,
-				};
-			}
+		if (
+			habit.currentStreakDays > 0 &&
+			(!longestCurrent || habit.currentStreakDays > longestCurrent.days)
+		) {
+			longestCurrent = {
+				habitId: habit.id,
+				habitName: habit.name,
+				days: habit.currentStreakDays,
+			};
 		}
 
-		if (habit.longestStreakDays > 0) {
-			if (!longestEver || habit.longestStreakDays > longestEver.days) {
-				longestEver = {
-					habitId: habit.id,
-					habitName: habit.name,
-					days: habit.longestStreakDays,
-				};
-			}
+		if (
+			habit.longestStreakDays > 0 &&
+			(!longestEver || habit.longestStreakDays > longestEver.days)
+		) {
+			longestEver = {
+				habitId: habit.id,
+				habitName: habit.name,
+				days: habit.longestStreakDays,
+			};
 		}
 	});
 

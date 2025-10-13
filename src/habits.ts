@@ -18,7 +18,9 @@ export interface Habit {
 	/** Calendar date of the last day the daily goal was met (midnight based). */
 	lastGoalMetOn: Date | null;
 	status: HabitStatus;
+	notes: string;
 	updatedAt: Date;
+	archivedAt: Date | null;
 }
 
 export interface HabitSeed {
@@ -30,12 +32,14 @@ export interface HabitSeed {
 	currentStreakDays?: number;
 	longestStreakDays?: number;
 	lastGoalMetOn?: Date | string | null;
+	notes?: string;
 }
 
 export interface HabitDetailsUpdate {
 	name?: string;
 	measurement?: HabitMeasurement;
 	targetUnitsPerDay?: number;
+	notes?: string;
 }
 
 interface NormalizedSeed {
@@ -47,6 +51,7 @@ interface NormalizedSeed {
 	currentStreakDays: number;
 	longestStreakDays: number;
 	lastGoalMetOn: Date | null;
+	notes: string;
 }
 
 function determineNextId(habits: Habit[]): string {
@@ -116,6 +121,8 @@ function normalizeSeed(seed: HabitSeed): NormalizedSeed {
 		lastGoalMetOn = parsed;
 	}
 
+	const notes = seed.notes === undefined ? "" : sanitizeNotes(seed.notes);
+
 	return {
 		name: trimmedName,
 		measurement,
@@ -125,6 +132,7 @@ function normalizeSeed(seed: HabitSeed): NormalizedSeed {
 		currentStreakDays,
 		longestStreakDays,
 		lastGoalMetOn,
+		notes,
 	};
 }
 
@@ -135,6 +143,7 @@ export function createHabit(existingHabits: Habit[], seed: HabitSeed): Habit {
 		id: determineNextId(existingHabits),
 		...normalized,
 		updatedAt: new Date(),
+		archivedAt: null,
 	};
 
 	existingHabits.push(newHabit);
@@ -142,15 +151,19 @@ export function createHabit(existingHabits: Habit[], seed: HabitSeed): Habit {
 	return { ...newHabit };
 }
 
-export function listHabits(habits: Habit[]): Habit[] {
-	return habits.map((habit) => ({ ...habit }));
+export function listHabits(habits: Habit[], options: { includeArchived?: boolean } = {}): Habit[] {
+	const includeArchived = options.includeArchived ?? false;
+	return habits
+		.filter((habit) => includeArchived || habit.archivedAt === null)
+		.map((habit) => ({ ...habit }));
 }
 
 export function applyHabitDetailsPatch(habit: Habit, patch: HabitDetailsUpdate): Habit {
 	if (
 		patch.name === undefined &&
 		patch.measurement === undefined &&
-		patch.targetUnitsPerDay === undefined
+		patch.targetUnitsPerDay === undefined &&
+		patch.notes === undefined
 	) {
 		throw new Error("At least one field must be provided to update a habit");
 	}
@@ -180,11 +193,13 @@ export function applyHabitDetailsPatch(habit: Habit, patch: HabitDetailsUpdate):
 		updated.targetUnitsPerDay = Math.trunc(numericTarget);
 	}
 
+	if (patch.notes !== undefined) {
+		updated.notes = sanitizeNotes(patch.notes);
+	}
+
 	updated.targetUnitsPerDay = Math.trunc(updated.targetUnitsPerDay);
 
-	if (updated.completedUnitsToday > updated.targetUnitsPerDay) {
-		updated.completedUnitsToday = updated.targetUnitsPerDay;
-	}
+	updated.completedUnitsToday = Math.min(updated.completedUnitsToday, updated.targetUnitsPerDay);
 
 	updated.updatedAt = new Date();
 
@@ -202,6 +217,10 @@ export function updateHabitDetails(
 		throw new Error(`Habit with id ${id} not found`);
 	}
 
+	if (habits[index].archivedAt !== null) {
+		throw new Error(`Habit with id ${id} is archived`);
+	}
+
 	const updated = applyHabitDetailsPatch(habits[index], patch);
 	habits[index] = { ...updated };
 
@@ -213,6 +232,10 @@ export function updateHabitStatus(habits: Habit[], id: string, status: HabitStat
 
 	if (!habit) {
 		throw new Error(`Habit with id ${id} not found`);
+	}
+
+	if (habit.archivedAt !== null) {
+		throw new Error(`Habit with id ${id} is archived`);
 	}
 
 	habit.status = status;
@@ -232,6 +255,10 @@ export function logHabitProgress(habits: Habit[], id: string, units: number): Ha
 		throw new Error(`Habit with id ${id} not found`);
 	}
 
+	if (habit.archivedAt !== null) {
+		throw new Error(`Habit with id ${id} is archived`);
+	}
+
 	habit.completedUnitsToday += Math.trunc(units);
 	habit.updatedAt = new Date();
 
@@ -245,6 +272,10 @@ export function resetHabitProgress(habits: Habit[], id: string): Habit {
 		throw new Error(`Habit with id ${id} not found`);
 	}
 
+	if (habit.archivedAt !== null) {
+		throw new Error(`Habit with id ${id} is archived`);
+	}
+
 	habit.completedUnitsToday = 0;
 	habit.updatedAt = new Date();
 
@@ -255,18 +286,27 @@ export function resetHabits(habits: Habit[]): void {
 	habits.length = 0;
 }
 
-export function deleteHabit(habits: Habit[], id: string): void {
-	const index = habits.findIndex((habit) => habit.id === id);
+export function archiveHabit(habits: Habit[], id: string): Habit {
+	const habit = habits.find((item) => item.id === id);
 
-	if (index === -1) {
+	if (!habit) {
 		throw new Error(`Habit with id ${id} not found`);
 	}
 
-	habits.splice(index, 1);
+	if (habit.archivedAt !== null) {
+		throw new Error(`Habit with id ${id} is archived`);
+	}
+
+	habit.archivedAt = new Date();
+	habit.updatedAt = new Date();
+	return { ...habit };
 }
 
 export function rolloverHabits(habits: Habit[], today: Date = new Date()): Habit[] {
 	for (const habit of habits) {
+		if (habit.archivedAt !== null) {
+			continue;
+		}
 		applyDailyRollover(habit, today);
 	}
 
@@ -292,6 +332,17 @@ function applyDailyRollover(habit: Habit, today: Date): Habit {
 	habit.updatedAt = updatedAt;
 
 	return habit;
+}
+
+export function sanitizeNotes(input: unknown): string {
+	if (input === undefined || input === null) {
+		return "";
+	}
+	if (typeof input !== "string") {
+		throw new Error("notes must be a string");
+	}
+	const trimmed = input.trim();
+	return trimmed.slice(0, 2000);
 }
 
 function getDateKey(date: Date): string {

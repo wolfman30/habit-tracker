@@ -48,10 +48,14 @@ const testCases: TestCase[] = [
       assert.equal(habit.currentStreakDays, 0);
       assert.equal(habit.longestStreakDays, 0);
       assert.equal(habit.lastGoalMetOn, null);
+  assert.equal(habit.notes, "");
+  assert.equal(habit.archivedAt, null);
 
       const habits = await repo.findAll();
       assert.equal(habits.length, 1);
       assert.notStrictEqual(habits[0], habit, "findAll should return copies of habits");
+  assert.equal(habits[0].notes, "");
+  assert.equal(habits[0].archivedAt, null);
 
       await repo.clear();
       assert.equal((await repo.findAll()).length, 0);
@@ -124,12 +128,14 @@ const testCases: TestCase[] = [
         name: "Cycle",
         measurement: "occurrences",
         targetUnitsPerDay: 3,
+        notes: "Morning ride",
       });
 
       assert.equal(updated.name, "Cycle");
       assert.equal(updated.measurement, "occurrences");
       assert.equal(updated.targetUnitsPerDay, 3);
       assert.equal(updated.completedUnitsToday, 3);
+      assert.equal(updated.notes, "Morning ride");
       assert.ok(updated.updatedAt.getTime() >= habit.updatedAt.getTime());
     },
   },
@@ -149,9 +155,13 @@ const testCases: TestCase[] = [
       assert.equal(after.length, 1);
       assert.equal(after[0].name, "Stretch");
 
+      const archived = await repo.findArchived();
+      assert.equal(archived.length, 1);
+      assert.equal(archived[0].id, first.id);
+
       await assert.rejects(async () => {
         await repo.delete(first.id);
-      }, /not found/i);
+      }, /archived/i);
     },
   },
   {
@@ -260,11 +270,12 @@ const testCases: TestCase[] = [
 
       const createResponse = await request(app)
         .post("/habits")
-        .send({ name: "Meditate", measurement: "minutes", targetUnitsPerDay: 25 });
+        .send({ name: "Meditate", measurement: "minutes", targetUnitsPerDay: 25, notes: "Deep breathing" });
       assert.equal(createResponse.status, 201);
       const createdHabit = createResponse.body?.habit;
       assert.equal(createdHabit.name, "Meditate");
       assert.equal(createdHabit.targetUnitsPerDay, 25);
+      assert.equal(createdHabit.notes, "Deep breathing");
 
       const progressResponse = await request(app)
         .post(`/habits/${createdHabit.id}/progress`)
@@ -284,12 +295,14 @@ const testCases: TestCase[] = [
           name: "Morning Meditation",
           measurement: "occurrences",
           targetUnitsPerDay: 2,
+          notes: "Short check-in",
         });
       assert.equal(editResponse.status, 200);
       assert.equal(editResponse.body?.habit.name, "Morning Meditation");
       assert.equal(editResponse.body?.habit.measurement, "occurrences");
       assert.equal(editResponse.body?.habit.targetUnitsPerDay, 2);
       assert.equal(editResponse.body?.habit.completedUnitsToday, 2);
+      assert.equal(editResponse.body?.habit.notes, "Short check-in");
 
       const resetResponse = await request(app).post(`/habits/${createdHabit.id}/reset`).send();
       assert.equal(resetResponse.status, 200);
@@ -326,6 +339,10 @@ const testCases: TestCase[] = [
       const afterDelete = await request(app).get("/habits").expect(200);
       assert.equal(afterDelete.body.habits.length, 1);
       assert.equal(afterDelete.body.habits[0].name, "Hydrate");
+
+  const archivedResponse = await request(app).get("/habits/archive").expect(200);
+  assert.equal(archivedResponse.body?.habits.length, 1);
+  assert.equal(archivedResponse.body.habits[0].name, "Morning Meditation");
     },
   },
   {
@@ -440,6 +457,7 @@ const testCases: TestCase[] = [
           name: "Deep work",
           measurement: "minutes",
           targetUnitsPerDay: 90,
+          notes: "Focus block",
         });
 
         assert.equal(deepWork.completedUnitsToday, 0);
@@ -459,10 +477,12 @@ const testCases: TestCase[] = [
         const patched = await repo.updateDetails(deepWork.id, {
           name: "Deep focus",
           targetUnitsPerDay: 45,
+          notes: "Laser focus",
         });
         assert.equal(patched.name, "Deep focus");
         assert.equal(patched.targetUnitsPerDay, 45);
         assert.equal(patched.completedUnitsToday, 45);
+        assert.equal(patched.notes, "Laser focus");
 
         const hydration = await repo.create({
           name: "Hydration",
@@ -484,10 +504,15 @@ const testCases: TestCase[] = [
         assert.equal(afterDelete.length, 1);
         assert.equal(afterDelete[0].id, hydration.id);
 
+  const archived = await repo.findArchived();
+  assert.equal(archived.length, 1);
+  assert.equal(archived[0].id, deepWork.id);
+
         await repo.clear();
 
         const remaining = await repo.findAll();
         assert.equal(remaining.length, 0);
+  assert.equal((await repo.findArchived()).length, 0);
       } finally {
         await __resetDatabaseConfigForTests();
       }
@@ -515,10 +540,11 @@ const testCases: TestCase[] = [
 
         const createResponse = await request(app)
           .post("/habits")
-          .send({ name: "Read", measurement: "minutes", targetUnitsPerDay: 40 });
+          .send({ name: "Read", measurement: "minutes", targetUnitsPerDay: 40, notes: "Chapter a day" });
         assert.equal(createResponse.status, 201);
         const createdHabit = createResponse.body?.habit;
         assert.ok(createdHabit?.id, "Habit id should be present");
+        assert.equal(createdHabit.notes, "Chapter a day");
 
         await request(app)
           .post(`/habits/${createdHabit.id}/progress`)
@@ -580,6 +606,9 @@ const testCases: TestCase[] = [
 
         const listAfter = await request(app).get("/habits").expect(200);
         assert.equal(listAfter.body?.habits.length, 1);
+
+  const archivedResponse = await request(app).get("/habits/archive").expect(200);
+  assert.equal(archivedResponse.body?.habits.length, 1);
       } finally {
         await repo.clear().catch(() => undefined);
         await __resetDatabaseConfigForTests();

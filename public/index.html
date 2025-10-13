@@ -42,6 +42,10 @@
             <span>Daily target</span>
             <input type="number" name="target" min="1" value="30" required />
           </label>
+          <label class="field field--wide">
+            <span>Comment</span>
+            <textarea name="notes" rows="2" placeholder="Add a personal note (optional)"></textarea>
+          </label>
           <button type="submit" class="btn primary">Create habit</button>
         </form>
         <div class="panel__actions">
@@ -105,6 +109,10 @@
             <input type="number" name="target" min="1" step="1" required />
             <small id="editTargetHint" class="field__hint">Measured in minutes.</small>
           </label>
+          <label class="field field--wide">
+            <span>Comment</span>
+            <textarea name="notes" rows="3" placeholder="Keep track of insights or blockers"></textarea>
+          </label>
           <div class="form-actions">
             <button type="submit" class="btn primary">Save changes</button>
             <button type="reset" class="btn ghost" id="editResetButton">Revert</button>
@@ -130,6 +138,30 @@
             <tbody id="habitsTable">
               <tr>
                 <td colspan="5">Loading habits…</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" id="archivedPanel" hidden>
+        <div class="panel__header">
+          <h2>Previous habits</h2>
+          <span id="archivedMeta" class="panel__meta">No archived habits yet</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Last goal met</th>
+                <th scope="col">Archived on</th>
+                <th scope="col">Comment</th>
+              </tr>
+            </thead>
+            <tbody id="archivedHabitsTable">
+              <tr>
+                <td colspan="4">No archived habits yet.</td>
               </tr>
             </tbody>
           </table>

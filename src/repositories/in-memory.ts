@@ -3,8 +3,8 @@ import {
   HabitDetailsUpdate,
   HabitSeed,
   HabitStatus,
+  archiveHabit,
   createHabit,
-  deleteHabit,
   listHabits,
   logHabitProgress,
   resetHabitProgress,
@@ -26,6 +26,10 @@ export class InMemoryHabitRepository implements HabitRepository {
     return listHabits(this.habits);
   }
 
+  async findArchived(): Promise<Habit[]> {
+    return listHabits(this.habits, { includeArchived: true }).filter((habit) => habit.archivedAt !== null);
+  }
+
   async addProgress(id: string, amount: number): Promise<Habit> {
     return logHabitProgress(this.habits, id, amount);
   }
@@ -43,7 +47,7 @@ export class InMemoryHabitRepository implements HabitRepository {
   }
 
   async delete(id: string): Promise<void> {
-    deleteHabit(this.habits, id);
+    archiveHabit(this.habits, id);
   }
 
   async rolloverAll(): Promise<Habit[]> {

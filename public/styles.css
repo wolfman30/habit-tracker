@@ -119,12 +119,17 @@ main {
   color: rgba(226, 232, 240, 0.9);
 }
 
+.field--wide {
+  grid-column: 1 / -1;
+}
+
 .field--with-hint {
   align-self: stretch;
 }
 
 .field input,
-.field select {
+.field select,
+.field textarea {
   border-radius: 12px;
   border: 1px solid rgba(148, 163, 184, 0.3);
   background: rgba(11, 13, 28, 0.7);
@@ -134,15 +139,22 @@ main {
 }
 
 .field input.invalid,
-.field select.invalid {
+.field select.invalid,
+.field textarea.invalid {
   border-color: rgba(248, 113, 113, 0.7);
   box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.35);
 }
 
 .field input:focus,
-.field select:focus {
+.field select:focus,
+.field textarea:focus {
   outline: 2px solid rgba(99, 102, 241, 0.6);
   outline-offset: 2px;
+}
+
+.field textarea {
+  min-height: 2.5rem;
+  resize: vertical;
 }
 
 .field__hint {
@@ -353,6 +365,14 @@ progress::-moz-progress-bar {
 .streak-pill {
   font-size: 0.85rem;
   color: rgba(226, 232, 240, 0.85);
+}
+
+.habit-note {
+  margin: 0.45rem 0 0;
+  font-size: 0.8rem;
+  color: rgba(148, 163, 184, 0.82);
+  line-height: 1.4;
+  white-space: pre-wrap;
 }
 
 .action-stack {

@@ -7,6 +7,7 @@ import {
   HabitSeed,
   HabitStatus,
   applyHabitDetailsPatch,
+  sanitizeNotes,
 } from "../habits";
 import { HabitRepository } from "./types";
 
@@ -26,6 +27,8 @@ type HabitRow = {
   last_goal_met_on: Date | null;
   status: HabitStatus;
   updated_at: Date;
+  notes: string;
+  archived_at: Date | null;
   created_at: Date;
 };
 
@@ -83,6 +86,8 @@ function normalizeSeed(seed: HabitSeed): Required<NormalizedSeed> {
     lastGoalMetOn = parsed;
   }
 
+  const notes = seed.notes === undefined ? "" : sanitizeNotes(seed.notes);
+
   return {
     name: trimmedName,
     measurement,
@@ -92,6 +97,7 @@ function normalizeSeed(seed: HabitSeed): Required<NormalizedSeed> {
     currentStreakDays,
     longestStreakDays,
     lastGoalMetOn,
+    notes,
   };
 }
 
@@ -104,6 +110,7 @@ type NormalizedSeed = {
   currentStreakDays: number;
   longestStreakDays: number;
   lastGoalMetOn: Date | null;
+  notes: string;
 };
 
 function rowToHabit(row: HabitRow): Habit {
@@ -117,7 +124,9 @@ function rowToHabit(row: HabitRow): Habit {
     longestStreakDays: row.longest_streak_days,
     lastGoalMetOn: row.last_goal_met_on ? new Date(row.last_goal_met_on) : null,
     status: row.status,
+    notes: row.notes,
     updatedAt: new Date(row.updated_at),
+    archivedAt: row.archived_at ? new Date(row.archived_at) : null,
   };
 }
 
@@ -149,11 +158,13 @@ export class PostgresHabitRepository implements HabitRepository {
         status,
         current_streak_days,
         longest_streak_days,
-        last_goal_met_on
+        last_goal_met_on,
+        notes
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       RETURNING id, name, measurement, target_units_per_day, completed_units_today, status,
-                current_streak_days, longest_streak_days, last_goal_met_on, updated_at, created_at
+                current_streak_days, longest_streak_days, last_goal_met_on, notes, archived_at,
+                updated_at, created_at
     `;
 
     const result = await pool.query<HabitRow>(query, [
@@ -165,6 +176,7 @@ export class PostgresHabitRepository implements HabitRepository {
       normalized.currentStreakDays,
       normalized.longestStreakDays,
       normalized.lastGoalMetOn,
+      normalized.notes,
     ]);
 
     if (result.rowCount !== 1) {
@@ -179,9 +191,26 @@ export class PostgresHabitRepository implements HabitRepository {
 
     const result = await pool.query<HabitRow>(
       `SELECT id, name, measurement, target_units_per_day, completed_units_today, status,
-              current_streak_days, longest_streak_days, last_goal_met_on, updated_at, created_at
+              current_streak_days, longest_streak_days, last_goal_met_on, notes, archived_at,
+              updated_at, created_at
        FROM habits
+       WHERE archived_at IS NULL
        ORDER BY created_at ASC`
+    );
+
+    return result.rows.map(rowToHabit);
+  }
+
+  async findArchived(): Promise<Habit[]> {
+    const pool = this.resolvePool();
+
+    const result = await pool.query<HabitRow>(
+      `SELECT id, name, measurement, target_units_per_day, completed_units_today, status,
+              current_streak_days, longest_streak_days, last_goal_met_on, notes, archived_at,
+              updated_at, created_at
+       FROM habits
+       WHERE archived_at IS NOT NULL
+       ORDER BY archived_at DESC NULLS LAST`
     );
 
     return result.rows.map(rowToHabit);
@@ -200,8 +229,10 @@ export class PostgresHabitRepository implements HabitRepository {
        SET completed_units_today = completed_units_today + $2,
            updated_at = NOW()
        WHERE id = $1
+         AND archived_at IS NULL
        RETURNING id, name, measurement, target_units_per_day, completed_units_today, status,
-                 current_streak_days, longest_streak_days, last_goal_met_on, updated_at, created_at`,
+                 current_streak_days, longest_streak_days, last_goal_met_on, notes, archived_at,
+                 updated_at, created_at`,
       [id, truncatedAmount]
     );
 
@@ -224,8 +255,10 @@ export class PostgresHabitRepository implements HabitRepository {
        SET status = $2,
            updated_at = NOW()
        WHERE id = $1
+         AND archived_at IS NULL
        RETURNING id, name, measurement, target_units_per_day, completed_units_today, status,
-                 current_streak_days, longest_streak_days, last_goal_met_on, updated_at, created_at`,
+                 current_streak_days, longest_streak_days, last_goal_met_on, notes, archived_at,
+                 updated_at, created_at`,
       [id, status]
     );
 
@@ -241,7 +274,8 @@ export class PostgresHabitRepository implements HabitRepository {
 
     const existing = await pool.query<HabitRow>(
       `SELECT id, name, measurement, target_units_per_day, completed_units_today, status,
-              current_streak_days, longest_streak_days, last_goal_met_on, updated_at, created_at
+              current_streak_days, longest_streak_days, last_goal_met_on, notes, archived_at,
+              updated_at, created_at
        FROM habits
        WHERE id = $1`,
       [id]
@@ -252,6 +286,9 @@ export class PostgresHabitRepository implements HabitRepository {
     }
 
     const currentHabit = rowToHabit(existing.rows[0]);
+    if (currentHabit.archivedAt) {
+      throw new Error(`Habit with id ${id} not found`);
+    }
     const updated = applyHabitDetailsPatch(currentHabit, patch);
 
     const result = await pool.query<HabitRow>(
@@ -260,12 +297,19 @@ export class PostgresHabitRepository implements HabitRepository {
            measurement = $3,
            target_units_per_day = $4,
            completed_units_today = $5,
+           notes = $6,
            updated_at = NOW()
        WHERE id = $1
+         AND archived_at IS NULL
        RETURNING id, name, measurement, target_units_per_day, completed_units_today, status,
-                 current_streak_days, longest_streak_days, last_goal_met_on, updated_at, created_at`,
-      [id, updated.name, updated.measurement, updated.targetUnitsPerDay, updated.completedUnitsToday]
+                 current_streak_days, longest_streak_days, last_goal_met_on, notes, archived_at,
+                 updated_at, created_at`,
+      [id, updated.name, updated.measurement, updated.targetUnitsPerDay, updated.completedUnitsToday, updated.notes]
     );
+
+    if (result.rowCount === 0) {
+      throw new Error(`Habit with id ${id} not found`);
+    }
 
     return rowToHabit(result.rows[0]);
   }
@@ -277,8 +321,10 @@ export class PostgresHabitRepository implements HabitRepository {
        SET completed_units_today = 0,
            updated_at = NOW()
        WHERE id = $1
+         AND archived_at IS NULL
        RETURNING id, name, measurement, target_units_per_day, completed_units_today, status,
-                 current_streak_days, longest_streak_days, last_goal_met_on, updated_at, created_at`,
+                 current_streak_days, longest_streak_days, last_goal_met_on, notes, archived_at,
+                 updated_at, created_at`,
       [id]
     );
 
@@ -292,8 +338,11 @@ export class PostgresHabitRepository implements HabitRepository {
   async delete(id: string): Promise<void> {
     const pool = this.resolvePool();
     const result = await pool.query(
-      `DELETE FROM habits
-       WHERE id = $1`,
+      `UPDATE habits
+       SET archived_at = COALESCE(archived_at, NOW()),
+           updated_at = NOW()
+       WHERE id = $1
+         AND archived_at IS NULL`,
       [id]
     );
 
@@ -332,8 +381,10 @@ export class PostgresHabitRepository implements HabitRepository {
            END,
            completed_units_today = 0,
            updated_at = NOW()
-         RETURNING id, name, measurement, target_units_per_day, completed_units_today, status,
-                   current_streak_days, longest_streak_days, last_goal_met_on, updated_at, created_at
+     WHERE archived_at IS NULL
+     RETURNING id, name, measurement, target_units_per_day, completed_units_today, status,
+         current_streak_days, longest_streak_days, last_goal_met_on, notes, archived_at,
+         updated_at, created_at
        )
        SELECT *
        FROM updated

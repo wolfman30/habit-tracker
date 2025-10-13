@@ -37,6 +37,12 @@ function normalizeHabitSeed(input: unknown): HabitSeed {
   if (seed.completedUnitsToday !== undefined) {
     result.completedUnitsToday = Number(seed.completedUnitsToday);
   }
+  if (seed.notes !== undefined) {
+    if (typeof seed.notes !== "string") {
+      throw new Error("notes must be a string");
+    }
+    result.notes = seed.notes;
+  }
 
   return result;
 }
@@ -95,6 +101,14 @@ function readHabitUpdate(input: unknown): HabitDetailsUpdate {
     hasField = true;
   }
 
+  if (Object.prototype.hasOwnProperty.call(raw, "notes")) {
+    if (raw.notes !== undefined && raw.notes !== null && typeof raw.notes !== "string") {
+      throw new Error("notes must be a string");
+    }
+    patch.notes = typeof raw.notes === "string" ? raw.notes : "";
+    hasField = true;
+  }
+
   if (!hasField) {
     throw new Error("Provide at least one field to update");
   }
@@ -140,6 +154,14 @@ export function buildServer(repository: HabitRepository) {
     "/habits",
     asyncHandler(async (_req, res) => {
       const habits = await repository.findAll();
+      res.json({ habits });
+    }),
+  );
+
+  app.get(
+    "/habits/archive",
+    asyncHandler(async (_req, res) => {
+      const habits = await repository.findArchived();
       res.json({ habits });
     }),
   );

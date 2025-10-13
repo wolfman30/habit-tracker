@@ -3,6 +3,7 @@ import { Habit, HabitDetailsUpdate, HabitSeed, HabitStatus } from "../habits";
 export interface HabitRepository {
   create(input: HabitSeed): Promise<Habit>;
   findAll(): Promise<Habit[]>;
+  findArchived(): Promise<Habit[]>;
   addProgress(id: string, amount: number): Promise<Habit>;
   changeStatus(id: string, status: HabitStatus): Promise<Habit>;
   updateDetails(id: string, patch: HabitDetailsUpdate): Promise<Habit>;
