@@ -3,6 +3,7 @@ import { strict as assert } from "node:assert";
 import request from "supertest";
 import { InMemoryHabitRepository } from "../src/repositories/in-memory";
 import { PostgresHabitRepository } from "../src/repositories/postgres";
+import { HabitRepository } from "../src/repositories/types";
 import { runMigrations } from "../src/scripts/runMigrations";
 import { __resetDatabaseConfigForTests } from "../src/config/database";
 import { buildServer } from "../src/server";
@@ -12,6 +13,25 @@ import { describeHabits, summarizeHabits } from "../src/metrics";
 interface TestCase {
   name: string;
   fn: () => void | Promise<void>;
+}
+
+function createStubRepository(overrides: Partial<HabitRepository>): HabitRepository {
+  const notImplemented = async () => {
+    throw new Error("Unexpected repository call");
+  };
+
+  return {
+    create: overrides.create ?? notImplemented,
+    findAll: overrides.findAll ?? notImplemented,
+    findArchived: overrides.findArchived ?? notImplemented,
+    addProgress: overrides.addProgress ?? notImplemented,
+    changeStatus: overrides.changeStatus ?? notImplemented,
+    updateDetails: overrides.updateDetails ?? notImplemented,
+    resetProgress: overrides.resetProgress ?? notImplemented,
+    rolloverAll: overrides.rolloverAll ?? notImplemented,
+    delete: overrides.delete ?? notImplemented,
+    clear: overrides.clear ?? notImplemented,
+  };
 }
 
 async function runTests(testCases: TestCase[]): Promise<void> {
@@ -343,6 +363,77 @@ const testCases: TestCase[] = [
   const archivedResponse = await request(app).get("/habits/archive").expect(200);
   assert.equal(archivedResponse.body?.habits.length, 1);
   assert.equal(archivedResponse.body.habits[0].name, "Morning Meditation");
+    },
+  },
+  {
+    name: "HTTP API rejects invalid payloads with clear validation errors",
+    fn: async () => {
+      const app = buildServer(new InMemoryHabitRepository());
+
+      await request(app)
+        .post("/habits")
+        .send({ targetUnitsPerDay: 5 })
+        .expect(400)
+        .expect(({ body }) => {
+          assert.equal(body.error, "Habit name is required");
+        });
+
+      await request(app)
+        .post("/habits")
+        .send({ name: "Read", notes: 42 })
+        .expect(400)
+        .expect(({ body }) => {
+          assert.match(body.error, /notes must be a string/i);
+        });
+
+      await request(app)
+        .post("/habits/123/progress")
+        .send({ amount: 0 })
+        .expect(400)
+        .expect(({ body }) => {
+          assert.match(body.error, /amount must be a positive number/i);
+        });
+
+      await request(app)
+        .patch("/habits/123")
+        .send({})
+        .expect(400)
+        .expect(({ body }) => {
+          assert.match(body.error, /provide at least one field/i);
+        });
+    },
+  },
+  {
+    name: "HTTP API surfaces repository failures with helpful status codes",
+    fn: async () => {
+      const configErrorRepo = createStubRepository({
+        findAll: async () => {
+          throw new Error("DATABASE_URL is not set");
+        },
+      });
+
+      const configErrorApp = buildServer(configErrorRepo);
+      await request(configErrorApp)
+        .get("/habits")
+        .expect(500)
+        .expect(({ body }) => {
+          assert.equal(body.error, "Database configuration error");
+        });
+
+      const notFoundRepo = createStubRepository({
+        updateDetails: async () => {
+          throw new Error("Habit with id abc not found");
+        },
+      });
+
+      const notFoundApp = buildServer(notFoundRepo);
+      await request(notFoundApp)
+        .patch("/habits/abc")
+        .send({ name: "Updated" })
+        .expect(404)
+        .expect(({ body }) => {
+          assert.match(body.error, /not found/i);
+        });
     },
   },
   {

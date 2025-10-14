@@ -1181,4 +1181,14 @@ if (typeof window !== "undefined" && !window.__HABIT_APP_DISABLE_AUTO_START__) {
   initializeApp();
 }
 
-export { renderHabits, selectHabit, syncEditForm, initializeApp, setEditTargetUI };
+export {
+  renderHabits,
+  selectHabit,
+  syncEditForm,
+  initializeApp,
+  setEditTargetUI,
+  getSupportedTimeZones,
+  formatTimeZoneOption,
+  computeNextMidnight,
+  formatRelativeDuration,
+};
